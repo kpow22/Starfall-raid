@@ -1,10 +1,10 @@
 /* generated — scope /Starfall-raid/ */
-const CACHE = 'starfall-d8ce526e3daf';
+const CACHE = 'starfall-d62a47b94b73';
 const BASE = "/Starfall-raid/";
 const PRECACHE = [
   "/Starfall-raid/.nojekyll",
-  "/Starfall-raid/assets/index-BbGGPx7D.css",
-  "/Starfall-raid/assets/index-DyH-2jK0.js",
+  "/Starfall-raid/assets/index-Bt6_iBU0.js",
+  "/Starfall-raid/assets/index-ZVoUJhfj.css",
   "/Starfall-raid/icons/apple-touch-icon.png",
   "/Starfall-raid/icons/favicon-32.png",
   "/Starfall-raid/icons/icon-192.png",

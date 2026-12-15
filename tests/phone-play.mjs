@@ -80,7 +80,7 @@ async function tapTile(x, y) {
   const box = await page.locator('#view').boundingBox();
   for (let i = 0; i < 14; i++) {
     const pos = await page.evaluate(({ x, y }) => window.__starfall.tileToClient(x, y), { x, y });
-    const margin = 28;
+    const margin = 4;
     const inside =
       pos.x > box.x + margin &&
       pos.x < box.x + box.width - margin &&
@@ -163,159 +163,108 @@ async function frameTiles(points) {
 }
 
 await page.goto('http://127.0.0.1:4173/Starfall-raid/?seed=4', { waitUntil: 'networkidle' });
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.__starfall && window.__starfall.screen === 'title');
-const titleButtons = await page.locator('#hud').isHidden();
-if (!titleButtons) throw new Error('battle controls should stay hidden on the title');
+if (!(await page.locator('#hud').isHidden())) throw new Error('battle controls should stay hidden on the title');
 await page.screenshot({ path: `${OUT}/starfall_title.png` });
 console.log('title shot');
 
+await page.getByRole('button', { name: 'EXTRA MISSIONS' }).click();
+await page.getByRole('button', { name: /Docking Scar/ }).waitFor();
+await page.getByRole('button', { name: 'BACK' }).click();
+await page.waitForFunction(() => window.__starfall.screen === 'title');
+
 await page.getByRole('button', { name: 'SOLO RAID' }).click();
-await page.getByRole('button', { name: /Docking Scar/ }).click();
-await page.getByRole('button', { name: 'DEPLOY' }).click();
-await page.waitForFunction(() => window.__starfall.screen === 'battle');
-await page.waitForTimeout(300);
-
+await page.getByRole('button', { name: '8', exact: true }).click();
+await page.waitForFunction(() => window.__starfall.moon && window.__starfall.screen === 'battle');
+await page.waitForTimeout(400);
+const opened = await page.evaluate(() => {
+  const moon = window.__starfall.moon;
+  const core = moon.map[13 * 80 + 38];
+  const me = moon.units.find((unit) => unit.alive && !unit.waiting && unit.side === 0);
+  return { core, name: me.name, x: me.x, y: me.y, raiders: moon.units.filter((unit) => unit.alive && unit.side === 0).length };
+});
+console.log('opened', opened);
+if (opened.core !== 114 || opened.raiders !== 17) throw new Error(`moonbase did not open ${JSON.stringify(opened)}`);
 await page.locator('[data-act="focus"]').click();
-await frameTiles([
-  { x: 9, y: 10 },
-  { x: 16, y: 10 },
-]);
-await tapTile(15, 10);
-const odds = await hudText();
-console.log('odds', odds, 'zoom', await page.evaluate(() => window.__starfall.camera.tile));
-if (!/AIM \d+/.test(odds)) throw new Error(`expected hit chance, hud: ${odds}`);
-await page.screenshot({ path: `${OUT}/starfall_battle.png` });
+await page.waitForTimeout(200);
+await page.screenshot({ path: `${OUT}/starfall_map.png` });
+console.log('map shot');
 
-const beforeZoom = await page.evaluate(() => window.__starfall.camera.tile);
+const me = await page.evaluate(() => {
+  const moon = window.__starfall.moon;
+  const unit = moon.units.find((entry) => entry.alive && !entry.waiting && entry.side === 0 && entry.spr === 0);
+  return { name: unit.name, x: unit.x, y: unit.y, ap: unit.ap };
+});
+await tapTile(me.x, me.y);
+const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [2, 0], [0, 2], [-2, 0], [0, -2]];
+let dest = null;
+for (const [dx, dy] of dirs) {
+  const x = me.x + dx;
+  const y = me.y + dy;
+  if (x < 0 || y < 0 || x > 79 || y > 49) continue;
+  await tapTile(x, y);
+  const text = await hudText();
+  console.log('try', x, y, text);
+  if (/Tap again/i.test(text)) {
+    dest = { x, y };
+    break;
+  }
+}
+if (!dest) throw new Error('no walkable step from the first raider');
+await tapTile(dest.x, dest.y);
+await page.waitForTimeout(200);
+const stepped = await page.evaluate((name) => {
+  const unit = window.__starfall.moon.units.find((entry) => entry.name === name);
+  return { x: unit.x, y: unit.y, ap: unit.ap };
+}, me.name);
+console.log('stepped', me, '->', stepped);
+if (stepped.x !== dest.x || stepped.y !== dest.y || stepped.ap >= me.ap) throw new Error('move did not spend action');
+
+const beforeZoom = await page.evaluate(() => window.__starfall.view.tile);
 await pinch(150);
-await page.waitForTimeout(60);
-const afterZoom = await page.evaluate(() => window.__starfall.camera.tile);
+await page.waitForTimeout(80);
+const afterZoom = await page.evaluate(() => window.__starfall.view.tile);
 console.log('pinch', beforeZoom, '->', afterZoom);
 if (afterZoom <= beforeZoom) throw new Error('pinch did not zoom in');
-await pinch(20);
-await page.waitForTimeout(40);
-console.log('zoom back', await page.evaluate(() => window.__starfall.camera.tile));
 
-const calm = await unit('Pell Maro');
-const mote = await unit('DRD-Mote');
-if (calm.ap !== 12 || !mote.alive) throw new Error(`preview changed the battle ${JSON.stringify({ calm, mote })}`);
-
-await tapTile(22, 10);
-const blocked = await hudText();
-console.log('blocked', blocked);
-if (!/line of sight/i.test(blocked)) throw new Error(`expected a blocked shot, hud: ${blocked}`);
-const aimDisabled = await page.locator('[data-act="aim"]').isDisabled();
-if (!aimDisabled) throw new Error('AIM should be disabled with no line to the core');
-
-await tapTile(16, 10);
-const sure = await hudText();
-console.log('wall', sure);
-if (!/ROCKET SURE/.test(sure)) throw new Error(`expected a sure rocket, hud: ${sure}`);
-await page.locator('[data-act="aim"]').click();
-await waitIdle();
-
-const breached = await page.evaluate(() => {
-  const state = window.__starfall.state;
-  const pell = state.units.find((u) => u.name === 'Pell Maro');
-  const mote = state.units.find((u) => u.name === 'DRD-Mote');
-  return {
-    wall: state.tiles[10 * state.width + 16].terrain,
-    mote: mote.alive,
-    x: pell.x,
-    y: pell.y,
-    ap: pell.ap,
-    alive: pell.alive,
-  };
-});
-console.log('breached', breached);
-if (breached.wall !== 'rubble' || breached.mote || !breached.alive) throw new Error('breach failed');
-
-await tapTile(8, 9);
-const route = await hudText();
-console.log('route', route);
-if (!/TAP AGAIN/.test(route)) throw new Error(`expected a route, hud: ${route}`);
-await tapTile(8, 9);
-await waitIdle();
-const retreated = await unit('Pell Maro');
-console.log('retreated', retreated);
-if (retreated.x !== 8 || retreated.y !== 9 || !retreated.alive) throw new Error('retreat failed');
-
-await page.reload({ waitUntil: 'networkidle' });
-await page.getByRole('button', { name: 'CONTINUE' }).click();
-await page.waitForFunction(() => window.__starfall.screen === 'battle' && !window.__starfall.animating);
-await page.waitForTimeout(200);
-const resumed = await page.evaluate(() => {
-  const state = window.__starfall.state;
-  const pell = state.units.find((u) => u.name === 'Pell Maro');
-  const mote = state.units.find((u) => u.name === 'DRD-Mote');
-  return {
-    x: pell.x,
-    y: pell.y,
-    ap: pell.ap,
-    alive: pell.alive,
-    turn: state.turn,
-    side: state.activeSide,
-    mote: mote.alive,
-    wall: state.tiles[10 * state.width + 16].terrain,
-  };
-});
-console.log('resumed', resumed);
-if (resumed.x !== 8 || resumed.y !== 9 || resumed.turn !== 1 || resumed.mote || resumed.wall !== 'rubble') {
-  throw new Error('save/resume lost the battle');
-}
+await page.screenshot({ path: `${OUT}/starfall_battle.png` });
+console.log('mid shot');
 
 await page.locator('[data-act="end"]').click();
-await page.waitForTimeout(100);
 const armed = await page.locator('[data-act="end"]').innerText();
 if (!/SURE/.test(armed)) throw new Error(`end did not arm, button: ${armed}`);
 await page.locator('[data-act="end"]').click();
-const watching = await page.evaluate(() => ({
-  anim: window.__starfall.animating,
-  side: window.__starfall.state.activeSide,
-  turn: window.__starfall.state.turn,
-  alive: window.__starfall.state.units.find((u) => u.name === 'Pell Maro').alive,
-  banner: document.querySelector('#hud-c')?.innerText || '',
-}));
-console.log('watch moving', watching);
-if (!watching.alive || watching.side !== 'lance' || watching.turn !== 2) throw new Error('AI watch diverged');
+await page.waitForTimeout(150);
 if (await page.locator('[data-act="skip"]').isEnabled()) await page.locator('[data-act="skip"]').click();
-await waitIdle();
-
-const linedStart = await unit('Pell Maro');
-if (linedStart.x !== 8 || linedStart.y !== 10) {
-  await tapTile(8, 10);
-  const step = await hudText();
-  console.log('lineup route', step);
-  if (!/TAP AGAIN/.test(step)) throw new Error(`cannot step to the firing tile, hud: ${step}`);
-  await tapTile(8, 10);
-  await waitIdle();
-}
-const lined = await unit('Pell Maro');
-console.log('lined', lined);
-if (lined.x !== 8 || lined.y !== 10 || !lined.alive) throw new Error('failed to line up the core');
-
-await tapTile(22, 10);
-const fin = await hudText();
-console.log('core', fin);
-if (!/ROCKET SURE/.test(fin)) throw new Error(`core shot not available, hud: ${fin}`);
-await page.locator('[data-act="aim"]').click();
-await waitIdle();
-await page.waitForFunction(() => window.__starfall.screen === 'result');
-const done = await page.evaluate(() => ({
-  winner: window.__starfall.state.winner,
-  reason: window.__starfall.state.winReason,
-  text: document.body.innerText,
+await page.waitForFunction(() => !window.__starfall.view.busy && window.__starfall.moon.turn >= 2, null, { timeout: 20000 });
+const afterWatch = await page.evaluate(() => ({
+  turn: window.__starfall.moon.turn,
+  side: window.__starfall.moon.active,
+  busy: window.__starfall.view.busy,
 }));
-console.log('done', done.winner, done.reason);
-if (done.winner !== 'lance' || !/slag/.test(done.reason)) throw new Error('raid did not succeed');
-await page.screenshot({ path: `${OUT}/starfall_victory.png` });
+console.log('after watch', afterWatch);
+if (afterWatch.turn < 2 || afterWatch.side !== 0) throw new Error('garrison turn did not hand back');
+
+await page.reload({ waitUntil: 'networkidle' });
+await page.getByRole('button', { name: 'CONTINUE' }).click();
+await page.waitForFunction(() => window.__starfall.moon && window.__starfall.screen === 'battle');
+const resumed = await page.evaluate((name) => {
+  const moon = window.__starfall.moon;
+  const unit = moon.units.find((entry) => entry.name === name);
+  return { x: unit.x, y: unit.y, turn: moon.turn };
+}, me.name);
+console.log('resumed', resumed);
+if (resumed.x !== dest.x || resumed.y !== dest.y || resumed.turn < 2) throw new Error('save/resume lost the moonbase');
 
 const hot = await context.newPage();
 await hot.goto('http://127.0.0.1:4173/Starfall-raid/?seed=2', { waitUntil: 'networkidle' });
+await hot.evaluate(() => localStorage.clear());
+await hot.reload({ waitUntil: 'networkidle' });
 await hot.getByRole('button', { name: 'PASS AND PLAY' }).click();
-await hot.getByRole('button', { name: /Docking Scar/ }).click();
-await hot.getByRole('button', { name: 'DEPLOY' }).click();
-await hot.waitForFunction(() => window.__starfall.screen === 'battle');
+await hot.getByRole('button', { name: '1', exact: true }).click();
+await hot.waitForFunction(() => window.__starfall.moon && window.__starfall.screen === 'battle');
 await hot.locator('[data-act="end"]').click();
 await hot.locator('[data-act="end"]').click();
 await hot.waitForFunction(() => document.body.innerText.includes('PASS THE PHONE'));

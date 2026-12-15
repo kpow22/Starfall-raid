@@ -1,5 +1,18 @@
 import { runAiTurn } from './ai';
 import { playSfx, setMuted, unlockAudio } from './audio';
+import {
+  moonActive,
+  moonControl,
+  moonFrame,
+  moonHasSave,
+  moonKey,
+  moonOverlay,
+  moonPointer,
+  moonResume,
+  moonStart,
+  moonStop,
+  moonWheel,
+} from './delta/ui';
 import { MISSIONS, WEAPONS, missionById } from './content';
 import {
   type BlastFx,
@@ -391,6 +404,12 @@ function model(now: number): DrawModel | null {
 }
 
 function frame(now: number): void {
+  if (moonActive() && screen === 'battle') {
+    const { w, h } = fit();
+    moonFrame(ctx, w, h, now);
+    requestAnimationFrame(frame);
+    return;
+  }
   const prev = lastNow || now;
   lastNow = now;
   tick(Math.min(48, now - prev), now);
@@ -597,6 +616,10 @@ function zoomAt(next: number, clientX: number, clientY: number): void {
 }
 
 function pointerDown(event: PointerEvent): void {
+  if (moonActive() && screen === 'battle') {
+    moonPointer('down', event);
+    return;
+  }
   if (screen !== 'battle') return;
   try {
     canvas.setPointerCapture(event.pointerId);
@@ -618,6 +641,10 @@ function pointerDown(event: PointerEvent): void {
 }
 
 function pointerMove(event: PointerEvent): void {
+  if (moonActive() && screen === 'battle') {
+    moonPointer('move', event);
+    return;
+  }
   const prev = pointers.get(event.pointerId);
   if (!prev) return;
   const dx = event.clientX - prev.x;
@@ -646,6 +673,10 @@ function pointerMove(event: PointerEvent): void {
 }
 
 function pointerUp(event: PointerEvent): void {
+  if (moonActive() && screen === 'battle') {
+    moonPointer('up', event);
+    return;
+  }
   const was = pointers.size;
   pointers.delete(event.pointerId);
   if (was === 1 && !moved) {
@@ -883,6 +914,10 @@ function seenLabel(x: number, y: number): string {
 }
 
 function onControl(actName: string): void {
+  if (moonActive()) {
+    moonControl(actName);
+    return;
+  }
   if (actName === 'sound') {
     settings.mute = !settings.mute;
     setMuted(settings.mute);
@@ -1068,11 +1103,12 @@ function showResult(chime: boolean): void {
 }
 
 function showTitle(): void {
+  moonStop();
   screen = 'title';
   handoff = false;
   app.classList.remove('in-battle');
   hud.hidden = true;
-  const saved = loadBattle();
+  const saved = loadBattle() || moonHasSave();
   const continueBtn = saved ? `<button type="button" data-act="continue" class="primary">CONTINUE</button>` : '';
   overlay.innerHTML = `<div class="scrim"><div>
     <p class="eyebrow">KEPLER LANCE</p>
@@ -1083,11 +1119,44 @@ function showTitle(): void {
     ${continueBtn}
     <button type="button" data-act="solo" class="${saved ? '' : 'primary'}">SOLO RAID</button>
     <button type="button" data-act="hotseat">PASS AND PLAY</button>
+    <button type="button" data-act="extra">EXTRA MISSIONS</button>
+    <button type="button" data-act="how">HOW TO PLAY</button>
     <div class="row-btns">
       <button type="button" data-act="toggle-opp">CROSSFIRE ${settings.opportunity ? 'ON' : 'OFF'}</button>
       <button type="button" data-act="sound">${settings.mute ? 'MUTED' : 'SOUND'}</button>
     </div>
     <p class="fine">A moonbase raid. Works offline once installed. Add it to your home screen from Safari.</p>
+  </div></div>`;
+}
+
+function showLevels(): void {
+  screen = 'missions';
+  app.classList.remove('in-battle');
+  hud.hidden = true;
+  const keys = [1, 2, 3, 4, 5, 6, 7, 8]
+    .map((level) => `<button type="button" data-act="moon-go" data-id="${level}" class="${level === 8 ? 'primary' : ''}">${level}</button>`)
+    .join('');
+  overlay.innerHTML = `<div class="scrim"><div class="menu-card">
+    <p class="eyebrow">${modePick === 'solo' ? 'SOLO' : 'PASS AND PLAY'}</p>
+    <h2 style="margin:0;color:var(--gold)">GARRISON</h2>
+    <p>The moonbase is the raid. Pick how many defenders are awake. 8 is the full base.</p>
+    <div class="row-btns">${keys}</div>
+    <button type="button" data-act="title">BACK</button>
+  </div></div>`;
+}
+
+function showHow(): void {
+  screen = 'missions';
+  app.classList.remove('in-battle');
+  hud.hidden = true;
+  overlay.innerHTML = `<div class="scrim"><div class="sheet">
+    <p class="eyebrow">HOW TO PLAY</p>
+    <h2>MOONBASE</h2>
+    <p>Tap one of your squad. Tap a tile to see the path and its action cost, then tap that tile again to walk.</p>
+    <p>TAP an enemy or a door, then SNAP or AIM. OPP watches a tile and fires if someone steps on it. PACK changes what you hold. A beam rifle loads from a charge pack. Only a torch cuts the yellow security doors and the airlocks.</p>
+    <p>Hold a finger on a tile for the full readout. Drag to pan. Pinch to zoom. END TURN, then confirm.</p>
+    <p>Slag the flashing core. Losing every raider loses the raid. Clearing the garrison does not.</p>
+    <button type="button" data-act="title">BACK</button>
   </div></div>`;
 }
 
@@ -1204,14 +1273,35 @@ function onOverlayClick(event: MouseEvent): void {
     showTitle();
     return;
   }
+  if (moonActive() && moonOverlay(actName, button)) return;
   if (actName === 'solo' || actName === 'hotseat') {
     modePick = actName === 'solo' ? 'solo' : 'hotseat';
+    playSfx('ui');
+    showLevels();
+    return;
+  }
+  if (actName === 'extra') {
     playSfx('ui');
     showMissions();
     return;
   }
+  if (actName === 'how') {
+    playSfx('ui');
+    showHow();
+    return;
+  }
+  if (actName === 'moon-go') {
+    playSfx('ui');
+    screen = 'battle';
+    moonStart(modePick, Number(button.dataset.id || 8), seedFromUrl());
+    return;
+  }
   if (actName === 'continue') {
     playSfx('ui');
+    if (moonHasSave() && moonResume()) {
+      screen = 'battle';
+      return;
+    }
     resume();
     return;
   }
@@ -1288,6 +1378,7 @@ function onOverlayClick(event: MouseEvent): void {
 }
 
 function onKey(event: KeyboardEvent): void {
+  if (moonActive() && screen === 'battle' && moonKey(event.key)) return;
   if (event.key === 'Escape') {
     if (!handoff) overlay.innerHTML = '';
     return;
@@ -1325,6 +1416,10 @@ export function boot(): void {
     'wheel',
     (event) => {
       event.preventDefault();
+      if (moonActive()) {
+        moonWheel(event.deltaY, event.clientX, event.clientY);
+        return;
+      }
       zoomAt(event.deltaY > 0 ? (camera.tile === 48 ? 32 : 16) : camera.tile === 16 ? 32 : 48, event.clientX, event.clientY);
     },
     { passive: false },
