@@ -1,15 +1,17 @@
-/* generated */
-const CACHE = 'starfall-90762cae4303';
+/* generated — scope /Starfall-raid/ */
+const CACHE = 'starfall-d8ce526e3daf';
+const BASE = "/Starfall-raid/";
 const PRECACHE = [
-  "./assets/index-BbGGPx7D.css",
-  "./assets/index-D1-S84K_.js",
-  "./icons/apple-touch-icon.png",
-  "./icons/favicon-32.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-maskable-512.png",
-  "./index.html",
-  "./manifest.webmanifest"
+  "/Starfall-raid/.nojekyll",
+  "/Starfall-raid/assets/index-BbGGPx7D.css",
+  "/Starfall-raid/assets/index-DyH-2jK0.js",
+  "/Starfall-raid/icons/apple-touch-icon.png",
+  "/Starfall-raid/icons/favicon-32.png",
+  "/Starfall-raid/icons/icon-192.png",
+  "/Starfall-raid/icons/icon-512.png",
+  "/Starfall-raid/icons/icon-maskable-512.png",
+  "/Starfall-raid/index.html",
+  "/Starfall-raid/manifest.webmanifest"
 ];
 
 self.addEventListener('install', (event) => {
@@ -26,20 +28,18 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req);
     if (hit) return hit;
     try {
       const fresh = await fetch(req);
-      if (fresh.ok && url.pathname.startsWith(self.location.pathname.replace(/sw\.js$/, ''))) {
-        cache.put(req, fresh.clone());
-      }
+      if (fresh.ok) cache.put(req, fresh.clone());
       return fresh;
     } catch (err) {
       if (req.mode === 'navigate') {
-        const shell = (await cache.match('./index.html')) || (await cache.match('index.html'));
+        const shell = await cache.match(BASE + 'index.html');
         if (shell) return shell;
       }
       return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });

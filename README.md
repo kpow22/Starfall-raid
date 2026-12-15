@@ -32,7 +32,11 @@ The current battle saves on this device. **CONTINUE** on the title screen resume
 
 ## Install on an iPhone
 
-The game is a static site. It needs to be served over http or https. Opening the files directly from the Files app will not work.
+The public site is [https://kpow22.github.io/Starfall-raid/](https://kpow22.github.io/Starfall-raid/). Open that in Safari, tap Share, then **Add to Home Screen**. It is built for the `/Starfall-raid/` path, runs fullscreen from the home screen, and keeps working offline after the first load.
+
+GitHub Actions (`.github/workflows/pages.yml`) publishes the `dist/` build. The `gh-pages` branch is the same files plus `.nojekyll`, if Pages is set to that branch instead.
+
+To serve it yourself, use http or https. Opening the files directly from the Files app will not work.
 
 1. Build it (see below) and serve the `dist` folder, or run the preview.
 2. On the iPhone, open that address in Safari. Same Wi-Fi is enough for a computer on your network. A public https host also works.

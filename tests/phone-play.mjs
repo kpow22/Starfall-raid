@@ -162,7 +162,7 @@ async function frameTiles(points) {
   }
 }
 
-await page.goto('http://127.0.0.1:4173/?seed=4', { waitUntil: 'networkidle' });
+await page.goto('http://127.0.0.1:4173/Starfall-raid/?seed=4', { waitUntil: 'networkidle' });
 await page.waitForFunction(() => window.__starfall && window.__starfall.screen === 'title');
 const titleButtons = await page.locator('#hud').isHidden();
 if (!titleButtons) throw new Error('battle controls should stay hidden on the title');
@@ -311,7 +311,7 @@ if (done.winner !== 'lance' || !/slag/.test(done.reason)) throw new Error('raid 
 await page.screenshot({ path: `${OUT}/starfall_victory.png` });
 
 const hot = await context.newPage();
-await hot.goto('http://127.0.0.1:4173/?seed=2', { waitUntil: 'networkidle' });
+await hot.goto('http://127.0.0.1:4173/Starfall-raid/?seed=2', { waitUntil: 'networkidle' });
 await hot.getByRole('button', { name: 'PASS AND PLAY' }).click();
 await hot.getByRole('button', { name: /Docking Scar/ }).click();
 await hot.getByRole('button', { name: 'DEPLOY' }).click();
@@ -332,7 +332,7 @@ if (!sw.active) throw new Error('service worker did not activate');
 await context.setOffline(true);
 const offlinePage = await context.newPage();
 offlinePage.on('pageerror', (err) => console.log('OFFLINE PAGEERROR', err.message));
-const response = await offlinePage.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded', timeout: 10000 }).catch((err) => {
+const response = await offlinePage.goto('http://127.0.0.1:4173/Starfall-raid/', { waitUntil: 'domcontentloaded', timeout: 10000 }).catch((err) => {
   console.log('offline goto', err.message);
   return null;
 });

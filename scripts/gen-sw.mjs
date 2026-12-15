@@ -21,11 +21,13 @@ const files = walk(dist)
   .filter((rel) => rel !== 'sw.js')
   .sort();
 
+const BASE = '/Starfall-raid/';
 const hash = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
-const precache = files.map((rel) => `./${rel}`);
+const precache = files.map((rel) => `${BASE}${rel}`);
 
-const source = `/* generated */
+const source = `/* generated — scope ${BASE} */
 const CACHE = 'starfall-${hash}';
+const BASE = ${JSON.stringify(BASE)};
 const PRECACHE = ${JSON.stringify(precache, null, 2)};
 
 self.addEventListener('install', (event) => {
@@ -42,20 +44,18 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req);
     if (hit) return hit;
     try {
       const fresh = await fetch(req);
-      if (fresh.ok && url.pathname.startsWith(self.location.pathname.replace(/sw\\.js$/, ''))) {
-        cache.put(req, fresh.clone());
-      }
+      if (fresh.ok) cache.put(req, fresh.clone());
       return fresh;
     } catch (err) {
       if (req.mode === 'navigate') {
-        const shell = (await cache.match('./index.html')) || (await cache.match('index.html'));
+        const shell = await cache.match(BASE + 'index.html');
         if (shell) return shell;
       }
       return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
